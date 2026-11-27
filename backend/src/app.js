@@ -1,10 +1,23 @@
 const express = require("express");
 const cookieParser = require("cookie-parser");
-
+const path = require("path");
+const { notFound, errorHandler } = require("./middlewares/error.middleware");
 
 const app = express();
-app.use(express.json());
+
+app.disable("x-powered-by");
+app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
+
+// Basic security headers (no extra dependency)
+app.use((req, res, next) => {
+    res.set({
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "same-origin",
+    });
+    next();
+});
 
 const authRouter = require("./routers/auth.route");
 const studentRouter = require("./routers/student.route");
@@ -19,78 +32,56 @@ const notificationRouter = require("./routers/notification.router");
 const analyticsRoutes = require("./routers/analytics.router");
 const aiRoutes = require("./routers/ai.routes");
 
-
-
-
-const path = require("path");
-
-app.use("/uploads",express.static(path.join(__dirname, "uploads"))
+// Uploaded files: served as downloads so uploaded content can't run as a page on our origin.
+app.use(
+    "/uploads",
+    express.static(path.join(__dirname, "uploads"), {
+        setHeaders: (res) => {
+            res.set("Content-Disposition", "attachment");
+            res.set("Content-Security-Policy", "default-src 'none'; sandbox");
+        },
+    })
 );
 
-/**
- * register, login, refresh, logout
- */
-app.use("/api/auth", authRouter );
+app.get("/api/health", (req, res) => res.json({ ok: true }));
 
-/**
- * profile, dashboard, academic data
- */
-app.use("/api/student", studentRouter );
+/** register, login, refresh, logout, me */
+app.use("/api/auth", authRouter);
 
-/**
- * profile, assigned subjects
- */
-app.use("/api/faculty", facultyRouter)
+/** profile, dashboard, academic data */
+app.use("/api/student", studentRouter);
 
+/** profile, assigned subjects, roster */
+app.use("/api/faculty", facultyRouter);
 
-/**
- * users, departments, subjects, management
- */
-app.use("/api/admin", adminRouter )
+/** users, departments, subjects, management */
+app.use("/api/admin", adminRouter);
 
-/**
- * mark, update, student attendance, percentage
- */
-app.use("/api/attendance", attendanceRouter)
+/** mark, student attendance, percentage */
+app.use("/api/attendance", attendanceRouter);
 
-/**
- * create, update, student marks, performance
- */
-app.use("/api/marks", marksRouter)
+/** create, update, student marks, performance */
+app.use("/api/marks", marksRouter);
 
+/** create, list, submit, status */
+app.use("/api/assignments", assignmentRouter);
 
-/**
- * create, list, submit, statu
- */
-app.use("/api/assignments", assignmentRouter)
+/** create, update, student/faculty timetable */
+app.use("/api/timetable", timetableRouter);
 
-/**
- * create, update, student/faculty timetable
- */
-
-app.use("/api/timetable", timetableRouter )
-
-/**
- * create, list, publish
- */
-
+/** create, list, publish */
 app.use("/api/notice", noticeRouter);
 
-/**
- * list, read, smart alerts
- */
-
+/** list, read, smart alerts */
 app.use("/api/notification", notificationRouter);
 
-
-/**
- * attendance, marks, risk analysis
- */
+/** attendance, marks, risk analysis */
 app.use("/api/analytics", analyticsRoutes);
 
-
+/** AI assistant */
 app.use("/api/ai", aiRoutes);
 
+app.use("/api", notFound);
+app.use(errorHandler);
 
 module.exports = app;
-

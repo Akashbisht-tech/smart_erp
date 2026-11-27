@@ -3,37 +3,27 @@ const express = require("express");
 const router = express.Router();
 
 const authentication = require("../middlewares/auth.middleware");
-const authorization = require("../middlewares/authorization.middleware");
+const { validateObjectId } = require("../middlewares/error.middleware");
 
 const {
   getNotifications,
   markAsRead,
+  markAllAsRead,
   getSmartAlerts,
 } = require("../controllers/notification.controller");
 
+router.param("id", validateObjectId);
 
-// list, read, smart alerts
-router.get(
-  "/list",
-  authentication,
-  getNotifications
-);
+// GET /api/notification/list
+router.get("/list", authentication, getNotifications);
 
+// PATCH /api/notification/read-all
+router.patch("/read-all", authentication, markAllAsRead);
 
-// Mark Notification as Read
-router.patch(
-  "/read/:id",
-  authentication,
-  markAsRead
-);
+// PATCH /api/notification/read/:id
+router.patch("/read/:id", authentication, markAsRead);
 
-
-// Smart Alerts
-router.get(
-  "/smart-alerts",
-  authentication,
-  getSmartAlerts
-);
-
+// GET /api/notification/smart-alerts
+router.get("/smart-alerts", authentication, getSmartAlerts);
 
 module.exports = router;

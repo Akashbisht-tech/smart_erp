@@ -1,209 +1,159 @@
 const userModel = require("../models/user.model");
 const sessionModel = require("../models/session.model");
-const studentModel = require("../models/students.model");
 const bcrypt = require("bcrypt");
-const crypto = require("crypto");
-const jwt  = require("jsonwebtoken");
+const {
+    signAccessToken,
+    signRefreshToken,
+    verifyAccessToken,
+    verifyRefreshToken,
+    hashToken,
+    REFRESH_COOKIE,
+    refreshCookieOptions,
+} = require("../services/token.service");
 
+const ROLES = ["student", "faculty", "admin"];
 
+function clearRefreshCookie(res) {
+    const { maxAge, ...opts } = refreshCookieOptions(); // eslint-disable-line no-unused-vars
+    res.clearCookie(REFRESH_COOKIE, opts);
+}
 
-
-
-
-
+/**
+ * POST /api/auth/register
+ * - If the database has no users yet, the first account is created as admin (bootstrap).
+ * - Otherwise only a logged-in admin may register accounts, with any role.
+ *   (Normal onboarding should use /api/admin/create-student|create-faculty.)
+ */
 async function registrationController(req, res) {
     const { name, email, password, role, phone } = req.body;
 
-    const user = await userModel.findOne({ email });
-
-    if (user) {
-        return res.status(409).json({
-            message: "user already exist"
-        });
+    if (!name || !email || !password) {
+        return res.status(400).json({ message: "name, email and password are required" });
+    }
+    if (String(password).length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
     }
 
-    const newUser = await userModel.create({
-        name,
-        email,
-        password,
-        role,
-        phone
-    });
+    const isBootstrap = (await userModel.estimatedDocumentCount()) === 0;
+    let finalRole;
+
+    if (isBootstrap) {
+        finalRole = "admin";
+    } else {
+        let caller = null;
+        const header = req.headers.authorization || "";
+        if (header.startsWith("Bearer ")) {
+            try { caller = verifyAccessToken(header.slice(7)); } catch { caller = null; }
+        }
+        if (!caller || caller.role !== "admin") {
+            return res.status(403).json({ message: "Registration is closed. Ask an administrator to create your account." });
+        }
+        finalRole = ROLES.includes(role) ? role : "student";
+    }
+
+    const exists = await userModel.findOne({ email: String(email).toLowerCase().trim() });
+    if (exists) {
+        return res.status(409).json({ message: "user already exist" });
+    }
+
+    const newUser = await userModel.create({ name, email, password, role: finalRole, phone });
 
     res.status(201).json({
-        message: "user created",
-        user: {
-            name: newUser.name,
-            email: newUser.email,
-            role: newUser.role
-        }
+        message: isBootstrap ? "first admin account created" : "user created",
+        user: { id: newUser._id, name: newUser.name, email: newUser.email, role: newUser.role },
     });
 }
 
-
-
-async function loginController(req, res){
-    const {email, password} = req.body; 
-
-    const user =  await userModel.findOne({email});
-    if(!user){
-        return res.status(404).json({
-            message : "user does not exist"
-        })
+async function loginController(req, res) {
+    const { email, password } = req.body;
+    if (!email || !password) {
+        return res.status(400).json({ message: "email and password are required" });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-
-    console.log("Password match:", isMatch); // Debugging line
-    console.log(" match:", password); // Debugging line
-    console.log("user match:", user.password); // Debugging line
-
-    if(!isMatch){
-        return res.status(401).json({
-            message : "enter correct email or password"
-        })
+    const user = await userModel.findOne({ email: String(email).toLowerCase().trim() });
+    // Same response for unknown email and wrong password (no account enumeration).
+    const ok = user && (await bcrypt.compare(String(password), user.password));
+    if (!ok) {
+        return res.status(401).json({ message: "Invalid email or password" });
+    }
+    if (user.isActive === false) {
+        return res.status(403).json({ message: "This account has been deactivated" });
     }
 
-    const refreshToken = jwt.sign({id : user._id}, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const refreshToken = signRefreshToken(user._id);
+    await sessionModel.create({ userid: user._id, refreshTokenHash: hashToken(refreshToken) });
 
-    const refreshTokenHash = crypto
-        .createHash("sha256")
-        .update(refreshToken)
-        .digest("hex");
-
-    const session = await sessionModel.create({
-        userid : user._id,
-        refreshTokenHash : refreshTokenHash,
-    });
-
-
-    const accessToken = jwt.sign({id : user._id, role : user.role}, process.env.JWT_SECRET, { expiresIn: '15m' });
-
-    res.cookie("refreshToken", refreshToken, {
-        httpOnly: true,
-        secure: true,      // true in production with HTTPS
-        sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
-
+    res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions());
     res.status(200).json({
-        message : "user login successfully",
-        accessToken
-    })
-
-
+        message: "user login successfully",
+        accessToken: signAccessToken(user),
+    });
 }
 
-async function refreshTokenController(req, res){
-    // const refreshToken = req.cookies.refreshToken;
-    const refreshToken = req.cookies?.refreshToken;
-    if(!refreshToken){
-        return res.status(401).json({
-            message : "unauthorized"
-        })
+async function refreshTokenController(req, res) {
+    const refreshToken = req.cookies?.[REFRESH_COOKIE];
+    if (!refreshToken) {
+        return res.status(401).json({ message: "unauthorized" });
     }
+
     let decoded;
-
     try {
-        decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
-    } catch (error) {
-        return res.status(401).json({
-            message: "Invalid or expired refresh token"
-        });
+        decoded = verifyRefreshToken(refreshToken);
+    } catch {
+        clearRefreshCookie(res);
+        return res.status(401).json({ message: "Invalid or expired refresh token" });
     }
 
-
-    const refreshTokenHash = crypto
-        .createHash("sha256")
-        .update(refreshToken)
-        .digest("hex");
-
-    const session = await sessionModel.findOne({
-            refreshTokenHash,
-            revoked : false
-        });
-
-    if(!session){
-        return res.status(401).json({
-            message : "no token found"
-        })
+    const session = await sessionModel.findOne({ refreshTokenHash: hashToken(refreshToken), revoked: false });
+    if (!session) {
+        clearRefreshCookie(res);
+        return res.status(401).json({ message: "Session not found" });
     }
 
     const user = await userModel.findById(decoded.id);
-
-    const accessToken = jwt.sign({
-        id : user._id,
-        role : user.role
-    }, process.env.JWT_SECRET, 
-    {
-        expiresIn : "15m"
+    if (!user || user.isActive === false) {
+        session.revoked = true;
+        await session.save();
+        clearRefreshCookie(res);
+        return res.status(401).json({ message: "Account no longer available" });
     }
-    );
 
-    const newRefreshToken = jwt.sign({
-        id : decoded.id,
-        // id : user._id,
-    }, process.env.JWT_SECRET, 
-    {
-        expiresIn : "7d"
-    }
-    );
-
-    const nrefreshTokenHash = crypto
-    .createHash("sha256")
-    .update(newRefreshToken)
-    .digest("hex");
-
-    session.refreshTokenHash = nrefreshTokenHash;
+    // Rotate the refresh token
+    const newRefreshToken = signRefreshToken(user._id);
+    session.refreshTokenHash = hashToken(newRefreshToken);
     await session.save();
 
-    res.cookie("refreshToken", newRefreshToken, {
-        httpOnly: true,
-        secure: true,      // true in production with HTTPS
-        sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
-
+    res.cookie(REFRESH_COOKIE, newRefreshToken, refreshCookieOptions());
     res.status(200).json({
-        message : "access token refreshed successfully", 
-        accessToken
-    })
-
-
-
-
+        message: "access token refreshed successfully",
+        accessToken: signAccessToken(user),
+    });
 }
 
-async function logoutController(req, res){
-    const refreshToken = req.cookies.refreshToken;
-    if(!refreshToken){
-        return res.status(401).json({
-            message : "refresh token not found"
-        })
+async function logoutController(req, res) {
+    const refreshToken = req.cookies?.[REFRESH_COOKIE];
+    if (refreshToken) {
+        await sessionModel.updateOne(
+            { refreshTokenHash: hashToken(refreshToken), revoked: false },
+            { revoked: true }
+        );
     }
-    const refreshTokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
+    clearRefreshCookie(res);
+    res.status(200).json({ message: "logout successfully" });
+}
 
-    const session = await sessionModel.findOne({refreshTokenHash, revoked : false});
-    if(!session){
-        return res.status(401).json({
-            message : "refresh token not valid"
-        })
+async function meController(req, res) {
+    const user = await userModel.findById(req.user.id).select("-password");
+    if (!user) {
+        return res.status(404).json({ message: "user not found" });
     }
-
-    session.revoked = true;
-    await session.save();
-
-    res.clearCookie("refreshToken");
-
-    res.status(200).json({
-        message : "logout successfully"
-    })
-
+    res.status(200).json({ user });
 }
 
 module.exports = {
+    meController,
     registrationController,
     loginController,
     refreshTokenController,
-    logoutController
+    logoutController,
 };

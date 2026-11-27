@@ -4,71 +4,32 @@ const router = express.Router();
 
 const authentication = require("../middlewares/auth.middleware");
 const authorization = require("../middlewares/authorization.middleware");
-
+const { validateObjectId } = require("../middlewares/error.middleware");
 const adminController = require("../controllers/admin.controller");
 
-/**
- * users, departments, subjects, management
- */
+// Every admin route requires an authenticated admin.
+router.use(authentication, authorization("admin"));
+router.param("id", validateObjectId);
 
-/**
- * GET - /api/admin/users
-*/
-router.get("/users", authentication, authorization("admin"), adminController.getAllUser);
+// Users
+router.get("/users", adminController.getAllUser);
+router.get("/user/:id", adminController.getUserById);
+router.patch("/user/:id/role", adminController.updateUserRole);
 
-/**
- *  GET /api/admin/users/:id
- */
-router.get("/user/:id", authentication, authorization("admin"), adminController.getUserById);
+// Departments
+router.post("/create-department", adminController.createDepartment);
+router.get("/departments", adminController.getAllDepartments);
 
+// Subjects
+router.post("/createSubject", adminController.createSubject);
+router.get("/getAllSubjects", adminController.getAllSubjects);
+router.post("/assignFacultyToSubject", adminController.assignFacultyToSubject);
+router.get("/subject-assignments", adminController.getSubjectAssignments);
 
-/**
- *  PATCH /api/admin/user/:id/role
- */
-router.patch("/user/:id/role", authentication, authorization("admin"), adminController.updateUserRole);
-
-/**
- *  POST /api/admin/create-department
- */
-router.post("/create-department", authentication, authorization("admin"), adminController.createDepartment);
-
-/**
- *  POST /api/admin/departments
- */
-router.get("/departments", authentication, authorization("admin"), adminController.getAllDepartments);
-
-
-/**
- *  POST /api/admin/createSubject
- */
-router.post("/createSubject", authentication, authorization("admin"), adminController.createSubject);
-
-/**
- *  POST /api/admin/createSubject
- */
-router.get("/getAllSubjects", authentication, authorization("admin"), adminController.getAllSubjects);
-
-/**
- *  POST /api/admin/assignFacultyToSubject
- */
-router.post("/assignFacultyToSubject", authentication, authorization("admin"), adminController.assignFacultyToSubject);
-
-
-// Create Student
-router.post(
-    "/create-student",
-    authentication,
-    authorization("admin"),
-    adminController.createStudent
-);
-
-// Create Faculty
-router.post(
-    "/create-faculty",
-    authentication,
-    authorization("admin"),
-    adminController.createFaculty
-);
-
+// People
+router.post("/create-student", adminController.createStudent);
+router.post("/create-faculty", adminController.createFaculty);
+router.get("/students", adminController.getAllStudents);
+router.get("/faculty", adminController.getAllFaculty);
 
 module.exports = router;

@@ -1,44 +1,42 @@
 const multer = require("multer");
 const path = require("path");
+const crypto = require("crypto");
+const fs = require("fs");
 
-const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        cb(
-            null,
-            path.join(__dirname, "../uploads/assignments")
-        );
-    },
+const UPLOAD_DIR = path.join(__dirname, "../uploads/assignments");
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-    filename: function (req, file, cb) {
-        const uniqueName =
-            Date.now() + "-" + file.originalname;
-
-        cb(null, uniqueName);
-    }
-});
-
-const fileFilter = function (req, file, cb) {
-
-    const allowedMimeTypes = [
-        "application/pdf",
-        "image/jpeg",
-        "image/png",
-        "application/octet-stream"
-    ];
-
-    if (allowedMimeTypes.includes(file.mimetype)) {
-        cb(null, true);
-    } else {
-        cb(new Error("Only PDF, JPG and PNG files are allowed"));
-    }
+const ALLOWED = {
+    ".pdf": ["application/pdf"],
+    ".jpg": ["image/jpeg"],
+    ".jpeg": ["image/jpeg"],
+    ".png": ["image/png"],
 };
 
-const upload = multer({
-    storage: storage,
-    fileFilter: fileFilter,
-    limits: {
-        fileSize: 5 * 1024 * 1024
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+    // Never trust the client filename: random name + validated extension only.
+    filename: (req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        cb(null, `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${ext}`);
+    },
+});
+
+function fileFilter(req, file, cb) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const mimes = ALLOWED[ext];
+    if (mimes && mimes.includes(file.mimetype)) {
+        return cb(null, true);
     }
+    const err = new Error("Only PDF, JPG and PNG files are allowed");
+    err.isUploadError = true;
+    cb(err);
+}
+
+const upload = multer({
+    storage,
+    fileFilter,
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 });
 
 module.exports = upload;

@@ -9,39 +9,21 @@ const {
     getAttendanceAnalytics,
     getMarksAnalytics,
     getRiskAnalysis,
-    getDashboardAnalytics
+    getDashboardAnalytics,
 } = require("../controllers/analytics.controller");
 
-// attendance, marks, risk analysis
+const studentOnly = [authentication, authorization("student")];
 
+// GET /api/analytics/attendance
+router.get("/attendance", ...studentOnly, getAttendanceAnalytics);
 
-// Attendance Analytics
-router.get(
-    "/attendance",
-    authentication,
-    authorization("student"),
-    getAttendanceAnalytics
-);
+// GET /api/analytics/marks
+router.get("/marks", ...studentOnly, getMarksAnalytics);
 
+// GET /api/analytics/risk-analysis
+router.get("/risk-analysis", ...studentOnly, getRiskAnalysis);
 
-// Marks Analytics
-router.get(
-    "/marks",
-    authentication,
-    authorization("student"),
-    getMarksAnalytics
-);
-
-
-// Risk Analysis
-router.get(
-    "/risk-analysis",
-    authentication,
-    authorization("student"),
-    getRiskAnalysis
-);
-
-router.get("/dashborad", authentication, authorization("student"), getDashboardAnalytics );
-
+// GET /api/analytics/dashboard   ("/dashborad" kept as an alias for old clients)
+router.get(["/dashboard", "/dashborad"], ...studentOnly, getDashboardAnalytics);
 
 module.exports = router;

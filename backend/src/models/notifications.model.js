@@ -30,7 +30,8 @@ const notificationSchema = new mongoose.Schema(
         "fee",
         "leave",
         "notice",
-        "general"
+        "general",
+        "smart_alert"
       ],
       default: "general",
     },
