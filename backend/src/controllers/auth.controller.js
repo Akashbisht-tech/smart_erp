@@ -41,6 +41,7 @@ async function registrationController(req, res) {
 }
 
 
+
 async function loginController(req, res){
     const {email, password} = req.body; 
 
@@ -52,6 +53,10 @@ async function loginController(req, res){
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
+
+    console.log("Password match:", isMatch); // Debugging line
+    console.log(" match:", password); // Debugging line
+    console.log("user match:", user.password); // Debugging line
 
     if(!isMatch){
         return res.status(401).json({

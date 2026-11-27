@@ -53,4 +53,22 @@ router.get("/getAllSubjects", authentication, authorization("admin"), adminContr
  */
 router.post("/assignFacultyToSubject", authentication, authorization("admin"), adminController.assignFacultyToSubject);
 
+
+// Create Student
+router.post(
+    "/create-student",
+    authentication,
+    authorization("admin"),
+    adminController.createStudent
+);
+
+// Create Faculty
+router.post(
+    "/create-faculty",
+    authentication,
+    authorization("admin"),
+    adminController.createFaculty
+);
+
+
 module.exports = router;

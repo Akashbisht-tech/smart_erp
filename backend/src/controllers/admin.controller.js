@@ -3,7 +3,8 @@ const subjectModel = require("../models/subject.model");
 const DepartmentModel = require("../models/department.model");
 const FacultySubjectModel = require("../models/facultySubject.model");
 const facultyModel = require("../models/faculty.model");
-
+const studentModel = require("../models/students.model");
+const bcrypt = require("bcrypt");
 
 async function getAllUser(req, res){
     const users = await userModel.find();
@@ -216,6 +217,91 @@ async function assignFacultyToSubject(req, res){
 }
 
 
+async function createStudent(req, res) {
+    try {
+        const {
+            name, email, password, phone,
+            studentId, rollNumber, departmentId,
+            semester, section, admissionYear
+        } = req.body;
+
+        const existingUser = await userModel.findOne({ email });
+
+        if (existingUser) {
+            return res.status(409).json({ message: "Email already exists" });
+        }
+
+      
+        const user = await userModel.create({
+            name, email, password,
+            phone, role: "student"
+        });
+
+        const student = await studentModel.create({
+            userId: user._id,
+            studentId, rollNumber, departmentId,
+            semester, section, admissionYear
+        });
+
+        res.status(201).json({
+            message: "Student created successfully",
+            student: {
+                name: user.name,
+                email: user.email,
+                studentId: student.studentId,
+                rollNumber: student.rollNumber,
+                semester: student.semester
+            }
+        });
+
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+}
+
+
+async function createFaculty(req, res) {
+    try {
+        const {
+            name, email, password, phone,
+            facultyId, employeeId, departmentId,
+            designation, qualification, specialization
+        } = req.body;
+
+        const existingUser = await userModel.findOne({ email });
+
+        if (existingUser) {
+            return res.status(409).json({ message: "Email already exists" });
+        }
+
+        
+        const user = await userModel.create({
+            name, email, password,
+            phone, role: "faculty"
+        });
+
+        const faculty = await facultyModel.create({
+            userId: user._id,
+            facultyId, employeeId, departmentId,
+            designation, qualification, specialization, phone
+        });
+
+        res.status(201).json({
+            message: "Faculty created successfully",
+            faculty: {
+                name: user.name,
+                email: user.email,
+                facultyId: faculty.facultyId,
+                employeeId: faculty.employeeId,
+                designation: faculty.designation
+            }
+        });
+
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+}
+
 
 module.exports = {
     getAllUser,
@@ -225,5 +311,7 @@ module.exports = {
     getAllDepartments,
     createSubject,
     getAllSubjects,
-    assignFacultyToSubject
+    assignFacultyToSubject,
+    createFaculty,
+    createStudent
 }
