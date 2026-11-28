@@ -14,8 +14,13 @@ const { GoogleGenAI } = require("@google/genai");
 const Anthropic = AnthropicModule.default || AnthropicModule;
 
 const CLAUDE_MODEL = () => process.env.CLAUDE_MODEL || "claude-opus-5-5";
-const GEMINI_MODEL = () => process.env.GEMINI_MODEL || "gemini-3.6-flash";
+// Comma-separated list, tried in order; flash-lite models are fast and rarely overloaded.
+const GEMINI_MODELS = () =>
+    (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-lite-latest")
+        .split(",").map((m) => m.trim()).filter(Boolean);
+const GEMINI_MODEL = () => GEMINI_MODELS().join(" → ");
 const TIMEOUT_MS = 30000;
+const GEMINI_PER_MODEL_TIMEOUT_MS = 10000;
 
 // Models that accept server-side refusal fallbacks (re-run on another model if declined).
 const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-sonnet-5-5"]);
@@ -83,13 +88,33 @@ async function askClaude(system, question) {
 
 async function askGemini(system, question) {
     const ai = getGemini();
-    const response = await Promise.race([
-        ai.models.generateContent({ model: GEMINI_MODEL(), contents: `${system}\n\n${question}` }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS}ms`)), TIMEOUT_MS)),
-    ]);
-    const text = (response.text || "").trim();
-    if (!text) throw new Error("Gemini returned an empty answer");
-    return text;
+    let lastError;
+    // Busy (503), retired (404) or slow models are skipped; the next one in the list is tried.
+    for (const model of GEMINI_MODELS()) {
+        let timer;
+        try {
+            const response = await Promise.race([
+                ai.models.generateContent({
+                    model,
+                    contents: question,
+                    config: { systemInstruction: system },
+                }),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error(`timed out after ${GEMINI_PER_MODEL_TIMEOUT_MS}ms`)), GEMINI_PER_MODEL_TIMEOUT_MS);
+                }),
+            ]);
+            const text = (response.text || "").trim();
+            if (text) return text;
+            lastError = new Error(`${model} returned an empty answer`);
+        } catch (error) {
+            // An invalid key fails the same way on every model, so stop early.
+            if (/API key not valid|API_KEY_INVALID/i.test(error.message)) throw error;
+            lastError = new Error(`${model}: ${error.status || ""} ${error.message.slice(0, 120)}`);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+    throw lastError || new Error("no Gemini model configured");
 }
 
 function describeError(error) {

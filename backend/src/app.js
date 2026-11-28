@@ -1,11 +1,14 @@
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const path = require("path");
+const fs = require("fs");
 const { notFound, errorHandler } = require("./middlewares/error.middleware");
 
 const app = express();
 
 app.disable("x-powered-by");
+// Behind a hosting proxy (Render, Railway…) so req.ip is the real client IP for rate limiting.
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
@@ -82,6 +85,17 @@ app.use("/api/analytics", analyticsRoutes);
 app.use("/api/ai", aiRoutes);
 
 app.use("/api", notFound);
+
+// Production: serve the built React app from the same origin (one deployment, no CORS,
+// refresh cookie stays first-party). Any non-API route returns index.html for client-side routing.
+const FRONTEND_DIST = path.join(__dirname, "../../frontend/dist");
+if (fs.existsSync(path.join(FRONTEND_DIST, "index.html"))) {
+    app.use(express.static(FRONTEND_DIST, { maxAge: "1h", index: false }));
+    app.get(/^\/(?!api\/|uploads\/).*/, (req, res) => {
+        res.sendFile(path.join(FRONTEND_DIST, "index.html"));
+    });
+}
+
 app.use(errorHandler);
 
 module.exports = app;

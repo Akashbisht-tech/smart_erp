@@ -1,0 +1,15 @@
+{
+  "name": "smart-erp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart ERP — campus management (Express + MongoDB backend, React frontend), deployed as one service",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm ci --prefix backend --omit=dev && npm ci --prefix frontend --include=dev && npm run build --prefix frontend",
+    "start": "node backend/server.js",
+    "seed": "npm run seed --prefix backend",
+    "create-admin": "npm run create-admin --prefix backend"
+  }
+}

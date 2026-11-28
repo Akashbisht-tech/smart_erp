@@ -1,0 +1,25 @@
+# Render Blueprint — one web service runs the API and serves the React app.
+# Render dashboard → New → Blueprint → pick this repo. You'll be asked for the secret values.
+services:
+  - type: web
+    name: smart-erp
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGO_URI
+        sync: false          # your MongoDB Atlas connection string
+      - key: GEMINI_API_KEY
+        sync: false          # optional — AI assistant
+      - key: ANTHROPIC_API_KEY
+        sync: false          # optional — AI assistant (Claude)
+      - key: JWT_SECRET
+        generateValue: true  # Render creates a strong random secret
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
